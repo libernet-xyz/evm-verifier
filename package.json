@@ -1,6 +1,6 @@
 {
   "name": "@starkom/evm-verifier",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scripts": {
     "build": "npx hardhat build",
     "test": "npx hardhat test",

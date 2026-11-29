@@ -1,8 +1,9 @@
 import { expect } from "chai";
 import { network } from "hardhat";
 import { createHash } from "node:crypto";
-import { toBeHex } from "ethers";
+import { type Result, toBeHex } from "ethers";
 import type { Keccak256HashHarness, PlonkHarness } from "../types/ethers-contracts/index.js";
+import type { PlonkProofStruct } from "../types/ethers-contracts/test/PlonkHarness.js";
 import {
   decodePlonkProof,
   encodePlonkProof,
@@ -193,9 +194,19 @@ describe("PLONK verifier", function () {
   // The algebraic checks need the gate constraint, which only generated code computes, so their
   // positive cases are tested with full verifiers.
   describe("checks the constraints", function () {
+    /**
+     * Returns a writable copy of the proof that `harness.verify` returns for `unblinded`. ethers
+     * returns it as a read-only `Result`, which it can't encode as an argument of another call, but
+     * TypeChain types it as a plain tuple, hiding `Result.toArray`.
+     */
+    async function copyVerifiedProof(): Promise<PlonkProofStruct> {
+      const proof: unknown = await harness.verify(unblinded.circuit, unblinded.scpf);
+      // ethers encodes structs from arrays too.
+      return (proof as Result).toArray(true) as unknown as PlonkProofStruct;
+    }
+
     it("rejects a circuit without the rotation 0", async function () {
-      // A copy of the result, which is read-only.
-      const proof = (await harness.verify(unblinded.circuit, unblinded.scpf)).toArray(true);
+      const proof = await copyVerifiedProof();
       const circuit = { ...unblinded.circuit, rotations: [1n, 2n] };
       await expect(harness.checkConstraints(circuit, proof, 0n))
         .to.be.revertedWithCustomError(harness, "MissingRotation")
@@ -203,8 +214,7 @@ describe("PLONK verifier", function () {
     });
 
     it("rejects a circuit without the rotation 1", async function () {
-      // A copy of the result, which is read-only.
-      const proof = (await harness.verify(unblinded.circuit, unblinded.scpf)).toArray(true);
+      const proof = await copyVerifiedProof();
       const circuit = { ...unblinded.circuit, rotations: [-1n, 0n] };
       await expect(harness.checkConstraints(circuit, proof, 0n))
         .to.be.revertedWithCustomError(harness, "MissingRotation")
