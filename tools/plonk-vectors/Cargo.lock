@@ -781,20 +781,18 @@ dependencies = [
 
 [[package]]
 name = "starkom-gadgets"
-version = "4.0.0"
+version = "4.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ff2f948180975146081655e301a571a1e0cede465afa00b8be25663eed325c7"
 dependencies = [
  "anyhow",
  "primitive-types",
  "sha3",
- "starkom-bluesky",
  "starkom-ff",
- "starkom-goldilocks",
- "starkom-koalabear",
  "starkom-pcs",
  "starkom-plonk",
  "starkom-poseidon",
  "starkom-poseidon2",
- "starkom-schraderbrau",
 ]
 
 [[package]]
@@ -846,9 +844,9 @@ dependencies = [
 
 [[package]]
 name = "starkom-plonk"
-version = "12.0.0"
+version = "12.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b514a7543c5a6fdd3a6f78d572146d6605129733331aae42e362d42b41f23ede"
+checksum = "8fbc0d6cdba8be71608dad96de7f8cee76a867eb88fe4135a9f85340af5d440b"
 dependencies = [
  "anyhow",
  "primitive-types",
@@ -887,9 +885,6 @@ dependencies = [
  "primitive-types",
  "starkom-bluesky",
  "starkom-ff",
- "starkom-goldilocks",
- "starkom-koalabear",
- "starkom-schraderbrau",
 ]
 
 [[package]]
@@ -900,10 +895,7 @@ checksum = "533c5dae2c1a9256ecd520c8542c4098841da551d51d5dcd1e70bf8d36c6ae13"
 dependencies = [
  "anyhow",
  "primitive-types",
- "starkom-bluesky",
  "starkom-ff",
- "starkom-goldilocks",
- "starkom-schraderbrau",
 ]
 
 [[package]]
@@ -923,10 +915,11 @@ dependencies = [
 
 [[package]]
 name = "starkom-scpf"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9f8ea68a7a9dc5d55bd820140a5f059f2e847c55e36da97fa67ecbf6172537"
+checksum = "dbff1141527dff8ed1b69a61ff68d20fcdfa2434496e2e35036e39a91dbca763"
 dependencies = [
+ "anyhow",
  "primitive-types",
  "prost",
  "sha3",

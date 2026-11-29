@@ -4,10 +4,9 @@
     "degreeBound": 256,
     "securityBits": 128,
     "blowupLog2": 8,
-    "foldRate": 1,
-    "maxRounds": 4294967295,
-    "grindingBits": 24
+    "grindingBits": 16
   },
+  "numRows": 161,
   "numColumns": 93,
   "numGateSelectors": 3,
   "numQuotientChunks": 8,

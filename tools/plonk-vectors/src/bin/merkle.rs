@@ -12,28 +12,35 @@
 //!   hashed with Poseidon1 T4X7;
 //! - `ternary-162-t5x7`: a ternary tree with 162-trit keys (`FullTernaryChip`), hashed with
 //!   Poseidon1 T5X7;
-//! - `ternary-102-t5x7`: a ternary tree with 102-trit keys, enough for 160 bits (`TernaryChip`),
+//! - `ternary-101-t5x7`: a ternary tree with 101-trit keys, enough for 160 bits (`TernaryChip`),
 //!   hashed with Poseidon1 T5X7.
 //!
 //! The circuits are built like in the large blowup tests of the `merkle` module of
 //! `starkom-gadgets`, e.g. `test_full_ternary_smt_with_large_blowup`: they're blinded and have a
-//! blowup factor of 256, but they require 24 grinding bits, so there are ceil((128 - 24) / 8) = 13
-//! FRI queries. Every inner node is the `hash0` of its children with a capacity of two zero
-//! elements. All the trees hold the same five entries and the proofs look up the same key.
+//! blowup factor of 256, but they only require 16 grinding bits, i.e. ceil((128 - 16) / 8) = 14 FRI
+//! queries. The proofs provide 24 grinding bits, so they only have ceil((128 - 24) / 8) = 13
+//! queries, like those of a prover that found a better proof of work than the circuit requires.
+//! Every inner node is the `hash0` of its children with the two DSTs of the chips (`DSTS`, both
+//! zero) as capacity. All the trees hold the same five entries and the proofs look up the same key.
 //!
 //! Usage:
 //!
-//! - `cargo run --release --bin merkle -- ../../test/vectors/merkle` writes the test case of every
-//!   benchmark, named after it (see `plonk_vectors::write_case`), proven with its FRI settings;
+//! - `cargo run --release --bin merkle -- ../../test/vectors/merkle [<benchmark>...]` writes the
+//!   test case of every benchmark, or of the given ones, named after it (see
+//!   `plonk_vectors::write_case`), proven with its FRI settings;
 //! - `cargo run --release --bin merkle -- sweep <benchmark> <directory>` writes one test case for
 //!   every useful combination of fold rate and number of rounds of a benchmark, to compare them
-//!   with `scripts/tune-merkle-fri.ts`.
+//!   with `scripts/tune-merkle-fri.ts`;
+//! - `cargo run --release --bin merkle -- verifiers ../../test/vectors/merkle
+//!   ../../contracts/test/generated` replaces the contents of the last directory with the Solidity
+//!   verifier of every benchmark (see `plonk_vectors::write_verifier`), which verifies the proof of
+//!   its test case. It proves nothing.
 //!
 //! The circuits are blinded with random values, so every run generates different proofs.
 
-use plonk_vectors::{write_case, write_circuit, write_proof, Hash};
+use plonk_vectors::{Hash, write_case, write_circuit, write_proof, write_verifier};
 use primitive_types::U256;
-use starkom_bluesky::{from_const, Scalar};
+use starkom_bluesky::{Scalar, from_const};
 use starkom_ff::Field;
 use starkom_gadgets::merkle::{BinaryChip, FullBinaryChip, FullTernaryChip, TernaryChip};
 use starkom_plonk::{
@@ -41,12 +48,15 @@ use starkom_plonk::{
     ProofOptions, Witness, WitnessView,
 };
 use starkom_poseidon::{BlueSkyConfigT4X7, BlueSkyConfigT5X7};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// A Merkle lookup benchmark.
 struct Benchmark {
     name: &'static str,
+    /// The prefix of the names of the libraries of its Solidity verifier.
+    verifier_name: &'static str,
     /// The number of FRI folds per round of the proof.
     fold_rate: usize,
     /// The maximum number of FRI rounds of the proof, 0 to send the whole DEEP quotient in the
@@ -67,43 +77,52 @@ struct Benchmark {
 /// | `binary-256-t4x7`  | fold rate 3, 1 round | 179,020 B | fold rate 2, 1 round: +694 B    |
 /// | `binary-160-t4x7`  | no rounds            | 172,847 B | fold rate 2, 1 round: +883 B    |
 /// | `ternary-162-t5x7` | no rounds            | 192,827 B | fold rate 2, 1 round: +1,378 B  |
-/// | `ternary-102-t5x7` | no rounds            | 184,528 B | fold rate 2, 1 round: +3,052 B  |
+/// | `ternary-101-t5x7` | no rounds            | 184,528 B | fold rate 2, 1 round: +3,052 B  |
 ///
 /// The sizes of the same settings vary by about half a kilobyte between runs because the query
 /// indices are random, but the rankings above are robust: two sweeps agreed on those of the other
 /// benchmarks, and the expected sizes of a model of the proof format agree on all of them. The
 /// sweeps ran before the chips of `starkom-gadgets` reconstructed the keys with Horner's method,
-/// which removed most gate selectors and an opened point, but the differences between the FRI
-/// settings only depend on the degree bound and on the number of queries, which didn't change.
+/// which removed most gate selectors and an opened point, and before `ternary-101-t5x7` replaced a
+/// benchmark with 102-trit keys, but the differences between the FRI settings only depend on the
+/// degree bound and on the number of queries, which didn't change.
 const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "binary-256-t4x7",
+        verifier_name: "Binary256T4X7",
         fold_rate: 3,
         max_rounds: 1,
         make_lookup: binary_256_t4x7,
     },
     Benchmark {
         name: "binary-160-t4x7",
+        verifier_name: "Binary160T4X7",
         fold_rate: 1,
         max_rounds: 0,
         make_lookup: binary_160_t4x7,
     },
     Benchmark {
         name: "ternary-162-t5x7",
+        verifier_name: "Ternary162T5X7",
         fold_rate: 1,
         max_rounds: 0,
         make_lookup: ternary_162_t5x7,
     },
     Benchmark {
-        name: "ternary-102-t5x7",
+        name: "ternary-101-t5x7",
+        verifier_name: "Ternary101T5X7",
         fold_rate: 1,
         max_rounds: 0,
-        make_lookup: ternary_102_t5x7,
+        make_lookup: ternary_101_t5x7,
     },
 ];
 
-/// The minimum number of grinding bits of the circuits, which the proofs use too.
-const GRINDING_BITS: usize = 24;
+/// The minimum number of grinding bits of the circuits.
+const CIRCUIT_GRINDING_BITS: usize = 16;
+
+/// The number of grinding bits of the proofs, more than the circuits require, so that the proofs
+/// have fewer queries than the circuits allow.
+const PROOF_GRINDING_BITS: usize = 24;
 
 /// The entries of all the trees, as (key, value) pairs.
 const ENTRIES: [(u64, u64); 5] = [(12, 34), (34, 56), (56, 78), (78, 90), (90, 12)];
@@ -111,25 +130,24 @@ const ENTRIES: [(u64, u64); 5] = [(12, 34), (34, 56), (56, 78), (78, 90), (90, 1
 /// The key looked up in all the trees.
 const KEY: u64 = 56;
 
+/// The DSTs of the chips, which initialize the capacity of every permutation. They're zero, which
+/// gives the same circuits as before the chips took DSTs, so the vectors generated back then are
+/// still valid.
+const DSTS: [Scalar; 2] = [Scalar::ZERO; 2];
+
 /// Hashes the children of an inner node.
 type HashChildren = fn(&[Scalar]) -> Scalar;
 
 /// Hashes the children of a node of a binary tree like the chips with Poseidon1 T4X7: `hash0` with
-/// a zero capacity.
+/// `DSTS` as capacity.
 fn hash_binary_t4x7(children: &[Scalar]) -> Scalar {
-    starkom_poseidon::hash0::<BlueSkyConfigT4X7, Scalar, 4, 2, 2>(
-        [Scalar::ZERO; 2],
-        children.iter().copied(),
-    )
+    starkom_poseidon::hash0::<BlueSkyConfigT4X7, Scalar, 4, 2, 2>(DSTS, children.iter().copied())
 }
 
 /// Hashes the children of a node of a ternary tree like the chips with Poseidon1 T5X7: `hash0`
-/// with a zero capacity.
+/// with `DSTS` as capacity.
 fn hash_ternary_t5x7(children: &[Scalar]) -> Scalar {
-    starkom_poseidon::hash0::<BlueSkyConfigT5X7, Scalar, 5, 3, 2>(
-        [Scalar::ZERO; 2],
-        children.iter().copied(),
-    )
+    starkom_poseidon::hash0::<BlueSkyConfigT5X7, Scalar, 5, 3, 2>(DSTS, children.iter().copied())
 }
 
 /// A node of a Sparse Merkle Tree.
@@ -279,7 +297,7 @@ impl Lookup {
                 canonicalize_constraints: false,
                 security_bits: 128,
                 blowup_log2: 8,
-                grinding_bits: GRINDING_BITS,
+                grinding_bits: CIRCUIT_GRINDING_BITS,
                 blind: true,
             })
             .unwrap();
@@ -307,25 +325,25 @@ impl Lookup {
 
 fn binary_256_t4x7() -> Lookup {
     let (value, path, root_hash) = look_up(2, 256, hash_binary_t4x7);
-    let chip = FullBinaryChip::<Scalar, BlueSkyConfigT4X7>::new(to_path(path));
+    let chip = FullBinaryChip::<Scalar, BlueSkyConfigT4X7>::new(DSTS, to_path(path));
     Lookup::new(&chip, value, root_hash)
 }
 
 fn binary_160_t4x7() -> Lookup {
     let (value, path, root_hash) = look_up(2, 160, hash_binary_t4x7);
-    let chip = BinaryChip::<Scalar, 160, BlueSkyConfigT4X7>::new(to_path(path));
+    let chip = BinaryChip::<Scalar, 160, BlueSkyConfigT4X7>::new(DSTS, to_path(path));
     Lookup::new(&chip, value, root_hash)
 }
 
 fn ternary_162_t5x7() -> Lookup {
     let (value, path, root_hash) = look_up(3, 162, hash_ternary_t5x7);
-    let chip = FullTernaryChip::<Scalar, BlueSkyConfigT5X7>::new(to_path(path));
+    let chip = FullTernaryChip::<Scalar, BlueSkyConfigT5X7>::new(DSTS, to_path(path));
     Lookup::new(&chip, value, root_hash)
 }
 
-fn ternary_102_t5x7() -> Lookup {
-    let (value, path, root_hash) = look_up(3, 102, hash_ternary_t5x7);
-    let chip = TernaryChip::<Scalar, 102, BlueSkyConfigT5X7>::new(to_path(path));
+fn ternary_101_t5x7() -> Lookup {
+    let (value, path, root_hash) = look_up(3, 101, hash_ternary_t5x7);
+    let chip = TernaryChip::<Scalar, 101, BlueSkyConfigT5X7>::new(DSTS, to_path(path));
     Lookup::new(&chip, value, root_hash)
 }
 
@@ -334,7 +352,7 @@ fn prove(lookup: &Lookup, fold_rate: usize, max_rounds: usize) -> Proof<Scalar, 
     let options = ProofOptions {
         fri_fold_rate: fold_rate,
         max_fri_rounds: max_rounds,
-        grinding_bits: GRINDING_BITS,
+        grinding_bits: PROOF_GRINDING_BITS,
     };
     let proof = lookup
         .circuit
@@ -369,22 +387,56 @@ fn main() {
             }
             let circuit = lookup.circuit.as_compressed::<Hash>();
             for (name, fold_rate, rounds) in settings {
-                eprintln!("proving {name}");
+                eprint!("proving {name}... ");
+                let start = Instant::now();
                 let proof = prove(&lookup, fold_rate, rounds);
                 write_circuit(&directory, &name, &circuit, &proof);
                 write_proof(&directory, &name, &proof);
+                eprintln!("{:.1} s", start.elapsed().as_secs_f64());
             }
         }
-        [directory] => {
+        [command, vectors_directory, directory] if command == "verifiers" => {
             let directory = PathBuf::from(directory);
+            if directory.exists() {
+                std::fs::remove_dir_all(&directory).unwrap();
+            }
             std::fs::create_dir_all(&directory).unwrap();
             for benchmark in &BENCHMARKS {
-                eprintln!("proving {}", benchmark.name);
+                eprintln!("generating the verifier of {}", benchmark.name);
+                let lookup = (benchmark.make_lookup)();
+                write_verifier(
+                    Path::new(vectors_directory),
+                    benchmark.name,
+                    &lookup.circuit,
+                    &directory,
+                    benchmark.verifier_name,
+                );
+            }
+        }
+        [directory, names @ ..] => {
+            for name in names {
+                if !BENCHMARKS.iter().any(|benchmark| benchmark.name == name) {
+                    panic!("unknown benchmark {name}");
+                }
+            }
+            let directory = PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            // All the benchmarks if none is given.
+            let benchmarks = BENCHMARKS.iter().filter(|benchmark| {
+                names.is_empty() || names.iter().any(|name| name == benchmark.name)
+            });
+            for benchmark in benchmarks {
+                eprint!("proving {}... ", benchmark.name);
+                let start = Instant::now();
                 let lookup = (benchmark.make_lookup)();
                 let proof = prove(&lookup, benchmark.fold_rate, benchmark.max_rounds);
                 write_case(&directory, benchmark.name, &lookup.circuit, &proof);
+                eprintln!("{:.1} s", start.elapsed().as_secs_f64());
             }
         }
-        _ => panic!("usage: merkle <directory> | merkle sweep <benchmark> <directory>"),
+        _ => panic!(
+            "usage: merkle <directory> [<benchmark>...] | merkle sweep <benchmark> <directory> | \
+             merkle verifiers <vectors directory> <directory>"
+        ),
     }
 }

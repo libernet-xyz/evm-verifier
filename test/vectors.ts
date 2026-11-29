@@ -125,14 +125,18 @@ export function loadFriCases(): FriCase[] {
   }));
 }
 
-/** The DEEP-FRI parameters (see `DeepOptions` in `DEEP.sol`). */
+/** The DEEP-FRI parameters other than the FRI settings (see `DeepOptions` in `DEEP.sol`). */
 export interface DeepOptions {
   degreeBound: bigint;
   securityBits: bigint;
   blowupLog2: bigint;
+  grindingBits: bigint;
+}
+
+/** All the parameters of a DEEP-FRI proof: the DEEP ones and the FRI settings. */
+export interface ProofOptions extends DeepOptions {
   foldRate: bigint;
   maxRounds: bigint;
-  grindingBits: bigint;
 }
 
 /** A batched DEEP-FRI commitment (see `DeepCommitment` in `DEEP.sol`). */
@@ -150,6 +154,7 @@ export interface DeepPoint {
 export interface PlonkCircuit {
   commitment: string;
   pcsConfig: DeepOptions;
+  numRows: bigint;
   numColumns: bigint;
   numGateSelectors: bigint;
   numQuotientChunks: bigint;
@@ -173,6 +178,7 @@ export interface PlonkCase {
 interface RawCircuit {
   commitment: string;
   pcsConfig: Record<keyof DeepOptions, number>;
+  numRows: number;
   numColumns: number;
   numGateSelectors: number;
   numQuotientChunks: number;
@@ -195,10 +201,9 @@ export function loadPlonkCase(directory: URL, name: string): PlonkCase {
         degreeBound: BigInt(config.degreeBound),
         securityBits: BigInt(config.securityBits),
         blowupLog2: BigInt(config.blowupLog2),
-        foldRate: BigInt(config.foldRate),
-        maxRounds: BigInt(config.maxRounds),
         grindingBits: BigInt(config.grindingBits),
       },
+      numRows: BigInt(raw.numRows),
       numColumns: BigInt(raw.numColumns),
       numGateSelectors: BigInt(raw.numGateSelectors),
       numQuotientChunks: BigInt(raw.numQuotientChunks),
@@ -231,7 +236,7 @@ export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plon
 export const TEST_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("test"));
 
 /** The version of SCPF of the test vectors, i.e. of `starkom-scpf`: major, minor, and patch. */
-export const VERSION: [number, number, number] = [1, 0, 3];
+export const VERSION: [number, number, number] = [1, 1, 0];
 
 /**
  * Encodes the 64-byte header of SCPF data (see `ProofViewer`): the `SCPF` signature, the version
@@ -354,7 +359,7 @@ export interface PlonkProofData {
   publicInputs: bigint[];
   /** The roots of the witness, permutation argument, and quotient batches. */
   roots: string[];
-  options: DeepOptions;
+  options: ProofOptions;
   nonce: bigint;
   /** The evaluations of all the committed polynomials at every point, in increasing order of X. */
   evaluations: bigint[][];
