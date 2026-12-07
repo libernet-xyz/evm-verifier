@@ -1,6 +1,7 @@
 import { expect } from "chai";
-import hre, { network } from "hardhat";
-import { type BaseContract, type Contract, type Result, dataLength } from "ethers";
+import { network } from "hardhat";
+import { type Result, dataLength } from "ethers";
+import { type Deployment, deployVerifier } from "./generated.js";
 import { decodePlonkProof, encodePlonkProof, loadPlonkCase } from "./vectors.js";
 
 const { ethers } = await network.create();
@@ -25,40 +26,6 @@ const BENCHMARKS: { name: string; verifierName: string }[] = [
   { name: "ternary-101-t5x7", verifierName: "Ternary101T5X7" },
 ];
 
-/** A generated verifier, deployed with its external gate libraries. */
-interface Deployment {
-  verifier: Contract;
-  /** All the deployed libraries, the verifier last. */
-  libraries: BaseContract[];
-}
-
-/**
- * Returns the names of the external gate libraries of a verifier, `<verifierName>Gates1`,
- * `<verifierName>Gates2`, etc., in order.
- */
-async function gateLibraryNames(verifierName: string): Promise<string[]> {
-  const prefix = `${verifierName}Gates`;
-  const names = [...(await hre.artifacts.getAllFullyQualifiedNames())]
-    .map((name) => name.split(":")[1])
-    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)));
-  return names.sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
-}
-
-/** Deploys the external gate libraries of a verifier, then the verifier linked to them. */
-async function deployVerifier(verifierName: string): Promise<Deployment> {
-  const libraries: BaseContract[] = [];
-  const links: Record<string, string> = {};
-  for (const name of await gateLibraryNames(verifierName)) {
-    const library = await ethers.deployContract(name);
-    libraries.push(library);
-    links[name] = await library.getAddress();
-  }
-  const verifier = await ethers.deployContract(`${verifierName}Verifier`, [], {
-    libraries: links,
-  });
-  return { verifier, libraries: [...libraries, verifier] };
-}
-
 describe("Generated verifiers of the Merkle lookup benchmarks", function () {
   for (const { name, verifierName } of BENCHMARKS) {
     describe(name, function () {
@@ -66,7 +33,7 @@ describe("Generated verifiers of the Merkle lookup benchmarks", function () {
       let deployment: Deployment;
 
       before(async function () {
-        deployment = await deployVerifier(verifierName);
+        deployment = await deployVerifier(ethers, verifierName);
       });
 
       // So that the proof has fewer queries than the circuit allows.

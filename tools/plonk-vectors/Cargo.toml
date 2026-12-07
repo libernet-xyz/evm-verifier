@@ -10,7 +10,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 starkom-bluesky = "4.0.1"
 starkom-ff = "5.0.2"
-starkom-gadgets = "4.0.1"
-starkom-pcs = "12.0.0"
-starkom-plonk = "12.1.0"
-starkom-poseidon = { version = "5.1.4", features = ["bluesky"] }
+starkom-gadgets = "5.0.0"
+starkom-pcs = "12.0.1"
+starkom-plonk = "13.1.0"
+starkom-poseidon = { version = "5.2.0", features = ["bluesky"] }

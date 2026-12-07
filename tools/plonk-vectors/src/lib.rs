@@ -15,7 +15,7 @@ use serde::Serialize;
 use starkom_bluesky::Scalar;
 use starkom_pcs::hash::Keccak256Hash;
 use starkom_plonk::solidity::Options;
-use starkom_plonk::starkom::proto::plonk::v12 as proto;
+use starkom_plonk::starkom::proto::plonk::v13 as proto;
 use starkom_plonk::{Circuit, CompressedCircuit, Proof};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -48,6 +48,9 @@ struct CircuitDescription {
     pcs_config: PcsConfig,
     num_rows: usize,
     num_columns: usize,
+    /// The columns with copy constraints, the only ones in the permutation argument, in increasing
+    /// order.
+    permuted_columns: Vec<usize>,
     num_gate_selectors: usize,
     num_quotient_chunks: usize,
     blinded: bool,
@@ -105,13 +108,14 @@ fn describe(
     // An honest proof must have batches of the derived sizes.
     let batches = proof.to_proto().commitment.unwrap().batches;
     let blinded = usize::from(circuit.is_blinded());
+    let num_permuted_columns = circuit.permuted_columns().len();
     assert_eq!(batches.len(), 4);
     assert_eq!(
         batches[0].num_polys as usize,
-        num_gate_selectors + circuit.num_columns() + 1
+        num_gate_selectors + num_permuted_columns + 1
     );
     assert_eq!(batches[1].num_polys as usize, circuit.num_columns());
-    assert_eq!(batches[2].num_polys as usize, circuit.num_columns() + 1);
+    assert_eq!(batches[2].num_polys as usize, num_permuted_columns + 1);
     assert_eq!(batches[3].num_polys as usize, num_quotient_chunks + blinded);
 
     CircuitDescription {
@@ -124,6 +128,7 @@ fn describe(
         },
         num_rows: circuit.num_rows(),
         num_columns: circuit.num_columns(),
+        permuted_columns: circuit.permuted_columns().to_vec(),
         num_gate_selectors,
         num_quotient_chunks,
         blinded: circuit.is_blinded(),

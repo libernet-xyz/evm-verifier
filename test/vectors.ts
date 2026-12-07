@@ -156,6 +156,7 @@ export interface PlonkCircuit {
   pcsConfig: DeepOptions;
   numRows: bigint;
   numColumns: bigint;
+  permutedColumns: bigint[];
   numGateSelectors: bigint;
   numQuotientChunks: bigint;
   blinded: boolean;
@@ -180,6 +181,7 @@ interface RawCircuit {
   pcsConfig: Record<keyof DeepOptions, number>;
   numRows: number;
   numColumns: number;
+  permutedColumns: number[];
   numGateSelectors: number;
   numQuotientChunks: number;
   blinded: boolean;
@@ -205,6 +207,7 @@ export function loadPlonkCase(directory: URL, name: string): PlonkCase {
       },
       numRows: BigInt(raw.numRows),
       numColumns: BigInt(raw.numColumns),
+      permutedColumns: raw.permutedColumns.map(BigInt),
       numGateSelectors: BigInt(raw.numGateSelectors),
       numQuotientChunks: BigInt(raw.numQuotientChunks),
       blinded: raw.blinded,
@@ -227,7 +230,7 @@ export function loadPlonkCases(directory: URL): PlonkCase[] {
 }
 
 /** The layout identifier of the SCPF data of PLONK proofs (see `PlonkVerifier`). */
-export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plonk.v12.Proof"));
+export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plonk.v13.Proof"));
 
 /**
  * The layout identifier of the SCPF data passed to the harnesses other than PLONK proofs (see
@@ -236,7 +239,7 @@ export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plon
 export const TEST_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("test"));
 
 /** The version of SCPF of the test vectors, i.e. of `starkom-scpf`: major, minor, and patch. */
-export const VERSION: [number, number, number] = [1, 1, 0];
+export const VERSION: [number, number, number] = [1, 1, 1];
 
 /**
  * Encodes the 64-byte header of SCPF data (see `ProofViewer`): the `SCPF` signature, the version
@@ -372,10 +375,11 @@ export interface PlonkProofData {
 
 /** Returns the numbers of polynomials of the batches of a commitment of `circuit`. */
 export function batchSizes(circuit: PlonkCircuit): bigint[] {
+  const numPermutedColumns = BigInt(circuit.permutedColumns.length);
   return [
-    circuit.numGateSelectors + circuit.numColumns + 1n,
+    circuit.numGateSelectors + numPermutedColumns + 1n,
     circuit.numColumns,
-    1n + circuit.numColumns,
+    1n + numPermutedColumns,
     circuit.numQuotientChunks + (circuit.blinded ? 1n : 0n),
   ];
 }

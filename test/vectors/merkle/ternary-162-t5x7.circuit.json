@@ -1,5 +1,5 @@
 {
-  "commitment": "0xdd5adc8aa393cd67d561dd5241ced8cf103948917a2795c581168e1f506f055a",
+  "commitment": "0x2cc044900e7995fec31c3cd28cca39c6181bac0a618e20775a5778af126294ed",
   "pcsConfig": {
     "degreeBound": 256,
     "securityBits": 128,
@@ -8,6 +8,7 @@
   },
   "numRows": 163,
   "numColumns": 106,
+  "permutedColumns": [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 101],
   "numGateSelectors": 7,
   "numQuotientChunks": 8,
   "blinded": true,
