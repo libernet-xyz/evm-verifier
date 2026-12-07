@@ -67,25 +67,25 @@ struct Benchmark {
 }
 
 /// The benchmarks, with the FRI settings of the smallest proof, measured with
-/// `scripts/tune-merkle-fri.ts`.
+/// `scripts/tune-merkle-fri.ts` on the proofs of `starkom-plonk` 13.
 ///
-/// On Ethereum the calldata floor determines the cost of all the settings, both today (EIP-7623)
-/// and after Amsterdam (EIP-7976), so the smallest proof is also the cheapest transaction:
+/// The smallest proof is the cheapest transaction wherever the calldata floor binds: for every
+/// setting after Amsterdam (EIP-7976, 64 gas per byte), and all the more if the draft EIP-8311
+/// raises the floor to 96 gas per byte. Today (EIP-7623) the execution can decide instead: without
+/// rounds, the verifier evaluates the whole DEEP quotient at every query, so fold rate 2 with 1
+/// round would cost 631k gas less for `binary-160-t4x7` and 540k less for `ternary-162-t5x7`.
 ///
-/// | benchmark          | FRI settings         | proof     | next smallest                   |
-/// | ------------------ | -------------------- | --------- | ------------------------------- |
-/// | `binary-256-t4x7`  | fold rate 3, 1 round | 179,020 B | fold rate 2, 1 round: +694 B    |
-/// | `binary-160-t4x7`  | no rounds            | 172,847 B | fold rate 2, 1 round: +883 B    |
-/// | `ternary-162-t5x7` | no rounds            | 192,827 B | fold rate 2, 1 round: +1,378 B  |
-/// | `ternary-101-t5x7` | no rounds            | 184,528 B | fold rate 2, 1 round: +3,052 B  |
+/// | benchmark          | FRI settings         | proof     | next smallest (expected)       |
+/// | ------------------ | -------------------- | --------- | ------------------------------ |
+/// | `binary-256-t4x7`  | fold rate 3, 1 round | 100,861 B | fold rate 2, 1 round: +827 B   |
+/// | `binary-160-t4x7`  | no rounds            |  94,031 B | fold rate 2, 1 round: +588 B   |
+/// | `ternary-162-t5x7` | no rounds            | 104,640 B | fold rate 2, 1 round: +588 B   |
+/// | `ternary-101-t5x7` | no rounds            |  95,800 B | fold rate 2, 1 round: +3,218 B |
 ///
-/// The sizes of the same settings vary by about half a kilobyte between runs because the query
-/// indices are random, but the rankings above are robust: two sweeps agreed on those of the other
-/// benchmarks, and the expected sizes of a model of the proof format agree on all of them. The
-/// sweeps ran before the chips of `starkom-gadgets` reconstructed the keys with Horner's method,
-/// which removed most gate selectors and an opened point, and before `ternary-101-t5x7` replaced a
-/// benchmark with 102-trit keys, but the differences between the FRI settings only depend on the
-/// degree bound and on the number of queries, which didn't change.
+/// The sizes of the same settings vary between runs because the query indices are random, with a
+/// standard deviation of about 550 bytes. So the differences above are those of the expected sizes
+/// of a model of the proof format, and the sweeps of 2026-12-05 agreed on the smallest proof of
+/// every benchmark.
 const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "binary-256-t4x7",

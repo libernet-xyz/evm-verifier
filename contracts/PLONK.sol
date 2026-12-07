@@ -28,6 +28,11 @@ struct PlonkCircuit {
   uint256 numRows;
   /// @dev The number of witness columns.
   uint256 numColumns;
+  /// @dev The permuted columns, i.e. the witness columns with copy constraints, in strictly
+  ///   increasing order and less than `numColumns`. Only these take part in the permutation
+  ///   argument: each of them has a sigma polynomial in the circuit batch and a LogUp helper in the
+  ///   permutation argument batch.
+  uint256[] permutedColumns;
   /// @dev The number of distinct gate selectors.
   uint256 numGateSelectors;
   /// @dev The number of chunks of the PLONK quotient.
@@ -107,11 +112,11 @@ library PlonkVerifier {
 
   /// @dev The evaluations read by the algebraic checks: those at xi and at xi * omega, and the
   ///   offsets of the committed polynomials in the evaluations at every point, which follow the
-  ///   commitment order: the circuit batch (the gate selectors, first, then the sigmas, and the
-  ///   circuit area selector), the witness batch (the columns, with no randomizers because BlueSky
-  ///   is a prime field), the permutation argument batch (the accumulator and one helper per
-  ///   column), and the quotient batch (the chunks, then the FRI randomizer of blinded circuits,
-  ///   which no check uses).
+  ///   commitment order: the circuit batch (the gate selectors, first, then the sigmas of the
+  ///   permuted columns, and the circuit area selector), the witness batch (the columns, with no
+  ///   randomizers because BlueSky is a prime field), the permutation argument batch (the
+  ///   accumulator and one helper per permuted column), and the quotient batch (the chunks, then
+  ///   the FRI randomizer of blinded circuits, which no check uses).
   struct Evaluations {
     uint256[] atXi;
     uint256[] atXiOmega;
@@ -125,7 +130,7 @@ library PlonkVerifier {
 
   /// @dev The layout identifier of the SCPF data of PLONK proofs: the Keccak-256 hash of the full
   ///   name of the `Proof` protobuf of `starkom-plonk` (see its `SCPF.md` file).
-  bytes32 constant PROOF_LAYOUT_IDENTIFIER = keccak256("starkom.proto.plonk.v12.Proof");
+  bytes32 constant PROOF_LAYOUT_IDENTIFIER = keccak256("starkom.proto.plonk.v13.Proof");
 
   /// @dev Domain separator of the transcript hash of a DEEP-FRI commitment, the hash of its batch
   ///   count and Merkle roots: `SHA3-256("starkom/deep/transcript")`. Matches the `TRANSCRIPT_DST`
@@ -268,8 +273,8 @@ library PlonkVerifier {
     commitment.batches = new DeepBatch[](NUM_BATCHES);
     commitment.batches[COMMIT_INDEX_CIRCUIT] = DeepBatch({
       baseField: true,
-      // The gate selectors, the sigma polynomials, and the circuit area selector.
-      numPolys: circuit.numGateSelectors + circuit.numColumns + 1,
+      // The gate selectors, the sigmas of the permuted columns, and the circuit area selector.
+      numPolys: circuit.numGateSelectors + circuit.permutedColumns.length + 1,
       root: circuit.commitment
     });
     commitment.batches[COMMIT_INDEX_WITNESS] = DeepBatch({
@@ -279,8 +284,8 @@ library PlonkVerifier {
     });
     commitment.batches[COMMIT_INDEX_PERMUTATION_ARGUMENT] = DeepBatch({
       baseField: false,
-      // The accumulator and one helper for every column.
-      numPolys: 1 + circuit.numColumns,
+      // The accumulator and one helper for every permuted column.
+      numPolys: 1 + circuit.permutedColumns.length,
       root: viewer.popPoolWord()
     });
     commitment.batches[COMMIT_INDEX_QUOTIENT] = DeepBatch({
@@ -350,11 +355,11 @@ library PlonkVerifier {
     evaluations.atXi = proof.evaluations[_rotationIndex(circuit, 0)];
     evaluations.atXiOmega = proof.evaluations[_rotationIndex(circuit, 1)];
     evaluations.sigmas = circuit.numGateSelectors;
-    evaluations.circuitAreaSelector = evaluations.sigmas + circuit.numColumns;
+    evaluations.circuitAreaSelector = evaluations.sigmas + circuit.permutedColumns.length;
     evaluations.witness = evaluations.circuitAreaSelector + 1;
     evaluations.accumulator = evaluations.witness + circuit.numColumns;
     evaluations.helpers = evaluations.accumulator + 1;
-    evaluations.quotient = evaluations.helpers + circuit.numColumns;
+    evaluations.quotient = evaluations.helpers + circuit.permutedColumns.length;
   }
 
   /// @dev Returns the combination of all the constraints but the gate constraint: the anchors of
@@ -410,28 +415,32 @@ library PlonkVerifier {
   }
 
   /// @dev Returns the constraints of the permutation argument, a LogUp argument with one helper per
-  ///   column, weighed by consecutive powers of alpha starting with `power`, and the next power of
-  ///   alpha.
+  ///   permuted column, weighed by consecutive powers of alpha starting with `power`, and the next
+  ///   power of alpha.
   ///
   ///   The helper of column i is h_i = 1 / (w_i + beta * id_i + gamma) - 1 / (w_i + beta * sigma_i
   ///   + gamma), where id_i(x) = g^i * x, g being the multiplicative generator, which the helper
   ///   constraint checks without divisions. The accumulator Z adds up the helpers row by row, so
   ///   Z(x * omega) - Z(x) = sum of h_i(x). Both constraints only apply to the circuit area, so
   ///   their sum gets multiplied by the circuit area selector once.
+  ///
+  ///   Only the permuted columns have helpers: the sigma of any other column would be its identity,
+  ///   so its helper would be zero.
   function _permutationConstraints(
     PlonkCircuit memory circuit,
     Evaluations memory evaluations,
     PlonkChallenges memory challenges,
     uint256 power
-  ) private pure returns (uint256 constraints, uint256 nextPower) {
-    uint256 identity = challenges.xi;
+  ) private view returns (uint256 constraints, uint256 nextPower) {
+    uint256[] memory permutedColumns = circuit.permutedColumns;
     uint256 sumOfHelpers = 0;
-    for (uint256 i = 0; i < circuit.numColumns; i++) {
-      uint256 constraint = _helperConstraint(evaluations, i, identity, challenges);
+    for (uint256 i = 0; i < permutedColumns.length; i++) {
+      uint256 column = permutedColumns[i];
+      uint256 identity = challenges.xi.mul(BlueSky.MULTIPLICATIVE_GENERATOR.pow(column));
+      uint256 constraint = _helperConstraint(evaluations, i, column, identity, challenges);
       constraints = constraints.add(power.mul(constraint));
       power = power.mul(challenges.alpha);
       sumOfHelpers = sumOfHelpers.add(evaluations.atXi[evaluations.helpers + i]);
-      identity = identity.mul(BlueSky.MULTIPLICATIVE_GENERATOR);
     }
     uint256 accumulator = evaluations.atXi[evaluations.accumulator];
     uint256 recurrence = evaluations.atXiOmega[evaluations.accumulator].sub(accumulator).sub(
@@ -442,7 +451,7 @@ library PlonkVerifier {
     nextPower = power.mul(challenges.alpha);
   }
 
-  /// @dev Returns the helper constraint of `column`:
+  /// @dev Returns the helper constraint of `column`, the permuted column number `index`:
   ///
   ///   h * (w + beta * id + gamma) * (w + beta * sigma + gamma) + beta * (id - sigma)
   ///
@@ -451,16 +460,17 @@ library PlonkVerifier {
   ///   `identity` is id(xi) of the column.
   function _helperConstraint(
     Evaluations memory evaluations,
+    uint256 index,
     uint256 column,
     uint256 identity,
     PlonkChallenges memory challenges
   ) private pure returns (uint256) {
     uint256[] memory atXi = evaluations.atXi;
     uint256 witness = atXi[evaluations.witness + column];
-    uint256 sigma = atXi[evaluations.sigmas + column];
+    uint256 sigma = atXi[evaluations.sigmas + index];
     uint256 identityFactor = witness.add(challenges.beta.mul(identity)).add(challenges.gamma);
     uint256 sigmaFactor = witness.add(challenges.beta.mul(sigma)).add(challenges.gamma);
-    uint256 helper = atXi[evaluations.helpers + column];
+    uint256 helper = atXi[evaluations.helpers + index];
     return
       helper.mul(identityFactor).mul(sigmaFactor).add(challenges.beta.mul(identity.sub(sigma)));
   }

@@ -8,6 +8,7 @@
   },
   "numRows": 3,
   "numColumns": 3,
+  "permutedColumns": [0, 1, 2],
   "numGateSelectors": 3,
   "numQuotientChunks": 3,
   "blinded": false,

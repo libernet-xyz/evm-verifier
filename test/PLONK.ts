@@ -245,6 +245,11 @@ describe("PLONK verifier", function () {
       await expect(verifyWith({ numColumns: ethers.MaxUint256 })).to.be.revertedWithPanic(0x11);
     });
 
+    it("rejects fewer permuted columns", async function () {
+      const permutedColumns = unblinded.circuit.permutedColumns.slice(1);
+      await expect(verifyWith({ permutedColumns })).to.revert(ethers);
+    });
+
     it("rejects another number of quotient chunks", async function () {
       const numQuotientChunks = unblinded.circuit.numQuotientChunks - 1n;
       await expect(verifyWith({ numQuotientChunks })).to.revert(ethers);
