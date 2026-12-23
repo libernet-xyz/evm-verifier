@@ -143,19 +143,16 @@ library DeepVerifier {
   }
 
   /// @notice Returns the number of FRI queries required to achieve `securityBits` bits of security.
-  /// @dev Matches `deep::num_queries`: every query provides `blowupLog2` bits of security and
-  ///   grinding provides the rest. At least one query is always required.
+  /// @dev Matches `deep::num_queries`: every query provides a little less than `blowupLog2 / 2` bits
+  ///   of security (the Johnson bound) and grinding provides the rest. At least one query is always
+  ///   required. Reverts if the number of bits is so large that doubling it overflows.
   function numQueries(
     uint256 securityBits,
     uint256 blowupLog2,
     uint256 grindingBits
   ) internal pure returns (uint256) {
     uint256 bits = grindingBits < securityBits ? securityBits - grindingBits : 0;
-    uint256 queries = bits / blowupLog2;
-    if (bits % blowupLog2 != 0) {
-      queries++;
-    }
-    return queries > 0 ? queries : 1;
+    return (bits * 2) / blowupLog2 + 1;
   }
 
   /// @notice Returns true iff the parameters `options` of a proof are acceptable to a verifier that

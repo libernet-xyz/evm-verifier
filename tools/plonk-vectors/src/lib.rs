@@ -15,13 +15,39 @@ use serde::Serialize;
 use starkom_bluesky::Scalar;
 use starkom_pcs::hash::Keccak256Hash;
 use starkom_plonk::solidity::Options;
-use starkom_plonk::starkom::proto::plonk::v13 as proto;
+use starkom_plonk::starkom::proto::plonk::v14 as proto;
 use starkom_plonk::{Circuit, CompressedCircuit, Proof};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake};
+use std::thread::Thread;
 
 /// The hash backend of the proofs, the only one supported by the Solidity verifier.
 pub type Hash = Keccak256Hash<Scalar>;
+
+/// Wakes up the thread blocked in [`block_on`].
+struct ThreadWaker(Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Blocks the current thread until `future` completes, returning its output.
+pub fn block_on<T>(future: impl Future<Output = T>) -> T {
+    let mut future = pin!(future);
+    let waker = Arc::new(ThreadWaker(std::thread::current())).into();
+    let mut context = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::park();
+    }
+}
 
 /// The settings of the PCS that the circuit fixes, in the format of `DeepOptions` (see `DEEP.sol`).
 #[derive(Serialize)]

@@ -17,9 +17,10 @@
 //!
 //! The circuits are built like in the large blowup tests of the `merkle` module of
 //! `starkom-gadgets`, e.g. `test_full_ternary_smt_with_large_blowup`: they're blinded and have a
-//! blowup factor of 256, but they only require 16 grinding bits, i.e. ceil((128 - 16) / 8) = 14 FRI
-//! queries. The proofs provide 24 grinding bits, so they only have ceil((128 - 24) / 8) = 13
-//! queries, like those of a prover that found a better proof of work than the circuit requires.
+//! blowup factor of 256, but they only require 16 grinding bits, i.e.
+//! floor((128 - 16) * 2 / 8) + 1 = 29 FRI queries. The proofs provide 24 grinding bits, so they only
+//! have floor((128 - 24) * 2 / 8) + 1 = 27 queries, like those of a prover that found a better proof
+//! of work than the circuit requires.
 //! Every inner node is the `hash0` of its children with the two DSTs of the chips (`DSTS`, both
 //! zero) as capacity. All the trees hold the same five entries and the proofs look up the same key.
 //!
@@ -38,7 +39,7 @@
 //!
 //! The circuits are blinded with random values, so every run generates different proofs.
 
-use plonk_vectors::{Hash, write_case, write_circuit, write_proof, write_verifier};
+use plonk_vectors::{Hash, block_on, write_case, write_circuit, write_proof, write_verifier};
 use primitive_types::U256;
 use starkom_bluesky::{Scalar, from_const};
 use starkom_ff::Field;
@@ -67,31 +68,32 @@ struct Benchmark {
 }
 
 /// The benchmarks, with the FRI settings of the smallest proof, measured with
-/// `scripts/tune-merkle-fri.ts` on the proofs of `starkom-plonk` 13.
+/// `scripts/tune-merkle-fri.ts` on the proofs of `starkom-plonk` 14.
 ///
 /// The smallest proof is the cheapest transaction wherever the calldata floor binds: for every
 /// setting after Amsterdam (EIP-7976, 64 gas per byte), and all the more if the draft EIP-8311
-/// raises the floor to 96 gas per byte. Today (EIP-7623) the execution can decide instead: without
-/// rounds, the verifier evaluates the whole DEEP quotient at every query, so fold rate 2 with 1
-/// round would cost 631k gas less for `binary-160-t4x7` and 540k less for `ternary-162-t5x7`.
+/// raises the floor to 96 gas per byte. Today (EIP-7623) the execution decides instead: without
+/// rounds, the verifier evaluates the whole DEEP quotient at every query. So fold rate 3 with 1
+/// round would cost 3.51M gas less for `binary-256-t4x7`, whose quotient is the largest, and fold
+/// rate 2 with 1 round would cost 0.74M to 0.96M less for the others.
 ///
-/// | benchmark          | FRI settings         | proof     | next smallest (expected)       |
-/// | ------------------ | -------------------- | --------- | ------------------------------ |
-/// | `binary-256-t4x7`  | fold rate 3, 1 round | 100,861 B | fold rate 2, 1 round: +827 B   |
-/// | `binary-160-t4x7`  | no rounds            |  94,031 B | fold rate 2, 1 round: +588 B   |
-/// | `ternary-162-t5x7` | no rounds            | 104,640 B | fold rate 2, 1 round: +588 B   |
-/// | `ternary-101-t5x7` | no rounds            |  95,800 B | fold rate 2, 1 round: +3,218 B |
+/// | benchmark          | FRI settings | proof     | next smallest (expected)       |
+/// | ------------------ | ------------ | --------- | ------------------------------ |
+/// | `binary-256-t4x7`  | no rounds    | 191,512 B | fold rate 2, 1 round: +1,720 B |
+/// | `binary-160-t4x7`  | no rounds    | 175,684 B | fold rate 2, 1 round: +6,945 B |
+/// | `ternary-162-t5x7` | no rounds    | 195,148 B | fold rate 2, 1 round: +6,945 B |
+/// | `ternary-101-t5x7` | no rounds    | 189,236 B | fold rate 2, 1 round: +6,945 B |
 ///
 /// The sizes of the same settings vary between runs because the query indices are random, with a
-/// standard deviation of about 550 bytes. So the differences above are those of the expected sizes
-/// of a model of the proof format, and the sweeps of 2026-12-05 agreed on the smallest proof of
+/// standard deviation of about 850 bytes. So the differences above are those of the expected sizes
+/// of a model of the proof format, and the sweeps of 2026-12-22 agreed on the smallest proof of
 /// every benchmark.
 const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "binary-256-t4x7",
         verifier_name: "Binary256T4X7",
-        fold_rate: 3,
-        max_rounds: 1,
+        fold_rate: 1,
+        max_rounds: 0,
         make_lookup: binary_256_t4x7,
     },
     Benchmark {
@@ -353,11 +355,14 @@ fn prove(lookup: &Lookup, fold_rate: usize, max_rounds: usize) -> Proof<Scalar, 
         fri_fold_rate: fold_rate,
         max_fri_rounds: max_rounds,
         grinding_bits: PROOF_GRINDING_BITS,
+        grinder: None,
     };
-    let proof = lookup
-        .circuit
-        .prove::<Hash>(lookup.witness.clone(), &options)
-        .unwrap();
+    let proof = block_on(
+        lookup
+            .circuit
+            .prove::<Hash>(lookup.witness.clone(), &options),
+    )
+    .unwrap();
     let openings = lookup.circuit.verify(&proof).unwrap();
     assert_eq!(openings[&lookup.root_hash_cell], lookup.expected_root_hash);
     proof

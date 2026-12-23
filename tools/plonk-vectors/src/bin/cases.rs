@@ -10,7 +10,7 @@
 //!
 //! Blinded circuits are blinded with random values, so their proofs change at every run.
 
-use plonk_vectors::{Hash, write_case};
+use plonk_vectors::{Hash, block_on, write_case};
 use starkom_bluesky::Scalar;
 use starkom_plonk::{
     Cell, Circuit, CircuitBuilder, CircuitOptions, CircuitView, Constraint, ProofOptions, Witness,
@@ -112,12 +112,12 @@ fn main() {
                 fri_fold_rate,
                 max_fri_rounds,
                 grinding_bits,
+                grinder: None,
             },
             None => circuit.default_proof_options(),
         };
-        let proof = circuit
-            .prove::<Hash>(make_witness(&circuit), &proof_options)
-            .unwrap();
+        let proof =
+            block_on(circuit.prove::<Hash>(make_witness(&circuit), &proof_options)).unwrap();
         write_case(&directory, &name.replace(' ', "-"), &circuit, &proof);
         eprintln!("{:.1} s", start.elapsed().as_secs_f64());
     }
