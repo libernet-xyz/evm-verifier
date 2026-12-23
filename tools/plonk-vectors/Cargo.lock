@@ -782,6 +782,8 @@ dependencies = [
 [[package]]
 name = "starkom-gadgets"
 version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc57318e4f9d50f433a493b512368f18ab8385b257785b93bb29da6cfb31a625"
 dependencies = [
  "anyhow",
  "primitive-types",
