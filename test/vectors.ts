@@ -230,7 +230,7 @@ export function loadPlonkCases(directory: URL): PlonkCase[] {
 }
 
 /** The layout identifier of the SCPF data of PLONK proofs (see `PlonkVerifier`). */
-export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plonk.v13.Proof"));
+export const PLONK_LAYOUT_IDENTIFIER = keccak256(toUtf8Bytes("starkom.proto.plonk.v14.Proof"));
 
 /**
  * The layout identifier of the SCPF data passed to the harnesses other than PLONK proofs (see
@@ -388,8 +388,7 @@ export function batchSizes(circuit: PlonkCircuit): bigint[] {
 function numQueries(options: DeepOptions): bigint {
   const bits =
     options.grindingBits < options.securityBits ? options.securityBits - options.grindingBits : 0n;
-  const queries = (bits + options.blowupLog2 - 1n) / options.blowupLog2;
-  return queries > 0n ? queries : 1n;
+  return (bits * 2n) / options.blowupLog2 + 1n;
 }
 
 /** Returns log2(n) for a power of 2 n. */

@@ -83,33 +83,31 @@ describe("DEEP verifier", function () {
     });
   });
 
-  // Same cases as `starkom_pcs::deep::tests::test_num_queries_*`, plus security levels that would
-  // overflow a plain `(bits + blowupLog2 - 1) / blowupLog2`.
+  // Same cases as `starkom_pcs::deep::tests::test_num_queries_*`.
   describe("numQueries", function () {
     const cases: [bigint, bigint, bigint, bigint][] = [
-      [128n, 1n, 0n, 128n],
-      [128n, 4n, 0n, 32n],
-      [128n, 6n, 0n, 22n],
-      [128n, 4n, 1n, 32n],
-      [128n, 4n, 4n, 31n],
-      [128n, 4n, 20n, 27n],
-      [128n, 6n, 20n, 18n],
+      [128n, 1n, 0n, 257n],
+      [128n, 4n, 0n, 65n],
+      [128n, 6n, 0n, 43n],
+      [128n, 4n, 1n, 64n],
+      [128n, 4n, 4n, 63n],
+      [128n, 4n, 20n, 55n],
+      [128n, 6n, 20n, 37n],
       [128n, 4n, 128n, 1n],
       [128n, 4n, 256n, 1n],
       [128n, 4n, 257n, 1n],
       [128n, 4n, ethers.MaxUint256, 1n],
       [0n, 4n, 0n, 1n],
       [1n, 4n, 0n, 1n],
-      [64n, 4n, 0n, 16n],
-      [96n, 1n, 26n, 70n],
-      [100n, 3n, 0n, 34n],
-      [256n, 4n, 0n, 64n],
-      [256n, 4n, 20n, 59n],
-      [256n, 8n, 20n, 30n],
-      [256n, 4n, 250n, 2n],
+      [2n, 4n, 0n, 2n],
+      [64n, 4n, 0n, 33n],
+      [96n, 1n, 26n, 141n],
+      [100n, 3n, 0n, 67n],
+      [256n, 4n, 0n, 129n],
+      [256n, 4n, 20n, 119n],
+      [256n, 8n, 20n, 60n],
+      [256n, 4n, 250n, 4n],
       [256n, 4n, 256n, 1n],
-      [ethers.MaxUint256, 1n, 0n, ethers.MaxUint256],
-      [ethers.MaxUint256, 4n, 0n, 2n ** 254n],
     ];
     for (const [securityBits, blowupLog2, grindingBits, expected] of cases) {
       const name = `numQueries(${securityBits}, ${blowupLog2}, ${grindingBits}) = ${expected}`;

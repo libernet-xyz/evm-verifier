@@ -16,10 +16,13 @@
 //!   hashed with Poseidon1 T5X7.
 //!
 //! The circuits are built like in the large blowup tests of the `merkle` module of
-//! `starkom-gadgets`, e.g. `test_full_ternary_smt_with_large_blowup`: they're blinded and have a
-//! blowup factor of 256, but they only require 16 grinding bits, i.e. ceil((128 - 16) / 8) = 14 FRI
-//! queries. The proofs provide 24 grinding bits, so they only have ceil((128 - 24) / 8) = 13
-//! queries, like those of a prover that found a better proof of work than the circuit requires.
+//! `starkom-gadgets`, e.g. `test_full_ternary_smt_with_large_blowup`, but with larger blowup
+//! factors, for smaller proofs. They're blinded and require 18 grinding bits, but the proofs
+//! provide 21, like those of a prover that found a better proof of work than the circuit requires.
+//! So the proofs have fewer FRI queries than the circuits allow, e.g.
+//! floor((128 - 21) * 2 / 12) + 1 = 18 rather than floor((128 - 18) * 2 / 12) + 1 = 19 with a
+//! blowup factor of 4096.
+//!
 //! Every inner node is the `hash0` of its children with the two DSTs of the chips (`DSTS`, both
 //! zero) as capacity. All the trees hold the same five entries and the proofs look up the same key.
 //!
@@ -38,7 +41,7 @@
 //!
 //! The circuits are blinded with random values, so every run generates different proofs.
 
-use plonk_vectors::{Hash, write_case, write_circuit, write_proof, write_verifier};
+use plonk_vectors::{Hash, block_on, write_case, write_circuit, write_proof, write_verifier};
 use primitive_types::U256;
 use starkom_bluesky::{Scalar, from_const};
 use starkom_ff::Field;
@@ -57,46 +60,69 @@ struct Benchmark {
     name: &'static str,
     /// The prefix of the names of the libraries of its Solidity verifier.
     verifier_name: &'static str,
+    /// The base-2 logarithm of the blowup factor of the circuit.
+    blowup_log2: usize,
     /// The number of FRI folds per round of the proof.
     fold_rate: usize,
     /// The maximum number of FRI rounds of the proof, 0 to send the whole DEEP quotient in the
     /// clear.
     max_rounds: usize,
-    /// Builds the circuit and the witness of the lookup.
-    make_lookup: fn() -> Lookup,
+    /// Builds the circuit and the witness of the lookup, given the base-2 logarithm of the blowup
+    /// factor.
+    make_lookup: fn(usize) -> Lookup,
 }
 
-/// The benchmarks, with the FRI settings of the smallest proof, measured with
-/// `scripts/tune-merkle-fri.ts` on the proofs of `starkom-plonk` 13.
+impl Benchmark {
+    /// Builds the circuit and the witness of the lookup.
+    fn make_lookup(&self) -> Lookup {
+        (self.make_lookup)(self.blowup_log2)
+    }
+}
+
+/// The benchmarks, with the settings of the smallest proof that the single-threaded prover makes in
+/// less than a minute.
 ///
-/// The smallest proof is the cheapest transaction wherever the calldata floor binds: for every
-/// setting after Amsterdam (EIP-7976, 64 gas per byte), and all the more if the draft EIP-8311
-/// raises the floor to 96 gas per byte. Today (EIP-7623) the execution can decide instead: without
-/// rounds, the verifier evaluates the whole DEEP quotient at every query, so fold rate 2 with 1
-/// round would cost 631k gas less for `binary-160-t4x7` and 540k less for `ternary-162-t5x7`.
+/// The blowup factors are the largest ones that keep the extended evaluation domain at 2^19 points,
+/// where proving takes 47 to 57 seconds on an Intel Core Ultra 7 165H in power-saving mode. The
+/// next ones would take about twice as long. The proof of work is only a small part of that. 24
+/// grinding bits would save one more query in all benchmarks but `ternary-101-t5x7`, about 6 to 7
+/// KB, but finding the nonce would take 10 seconds on average and sometimes more than 20.
 ///
-/// | benchmark          | FRI settings         | proof     | next smallest (expected)       |
-/// | ------------------ | -------------------- | --------- | ------------------------------ |
-/// | `binary-256-t4x7`  | fold rate 3, 1 round | 100,861 B | fold rate 2, 1 round: +827 B   |
-/// | `binary-160-t4x7`  | no rounds            |  94,031 B | fold rate 2, 1 round: +588 B   |
-/// | `ternary-162-t5x7` | no rounds            | 104,640 B | fold rate 2, 1 round: +588 B   |
-/// | `ternary-101-t5x7` | no rounds            |  95,800 B | fold rate 2, 1 round: +3,218 B |
+/// The FRI settings are also those of the smallest proof, measured with
+/// `scripts/tune-merkle-fri.ts` on the proofs of `starkom-plonk` 14. The smallest proof is the
+/// cheapest transaction wherever the calldata floor binds: for every setting after Amsterdam
+/// (EIP-7976, 64 gas per byte), and all the more if the draft EIP-8311 raises the floor to 96 gas
+/// per byte. Today (EIP-7623) the execution decides instead, except for `ternary-101-t5x7`: without
+/// rounds, the verifier evaluates the whole DEEP quotient at every query. So fold rate 3 with 1
+/// round would cost 2.91M gas less for `binary-256-t4x7`, whose quotient is the largest, and 0.69M
+/// less for `binary-160-t4x7`, and fold rate 2 with 1 round would cost 0.55M less for
+/// `ternary-162-t5x7`.
+///
+/// | benchmark          | blowup | FRI settings | proof     | next smallest (expected)       |
+/// | ------------------ | ------ | ------------ | --------- | ------------------------------ |
+/// | `binary-256-t4x7`  | 1024   | no rounds    | 165,816 B | fold rate 2, 1 round: +825 B   |
+/// | `binary-160-t4x7`  | 2048   | no rounds    | 143,335 B | fold rate 2, 1 round: +5,853 B |
+/// | `ternary-162-t5x7` | 2048   | no rounds    | 158,912 B | fold rate 2, 1 round: +5,853 B |
+/// | `ternary-101-t5x7` | 4096   | no rounds    | 138,548 B | fold rate 2, 1 round: +7,809 B |
 ///
 /// The sizes of the same settings vary between runs because the query indices are random, with a
-/// standard deviation of about 550 bytes. So the differences above are those of the expected sizes
-/// of a model of the proof format, and the sweeps of 2026-12-05 agreed on the smallest proof of
-/// every benchmark.
+/// standard deviation of about 750 bytes. So the differences above are those of the expected sizes
+/// of a model of the proof format. The sweeps of 2026-12-23 agreed on the smallest proof of every
+/// benchmark but `binary-256-t4x7`, where the best settings are too close for single proofs. There,
+/// the averages of 8 more proofs per setting agreed too.
 const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "binary-256-t4x7",
         verifier_name: "Binary256T4X7",
-        fold_rate: 3,
-        max_rounds: 1,
+        blowup_log2: 10,
+        fold_rate: 1,
+        max_rounds: 0,
         make_lookup: binary_256_t4x7,
     },
     Benchmark {
         name: "binary-160-t4x7",
         verifier_name: "Binary160T4X7",
+        blowup_log2: 11,
         fold_rate: 1,
         max_rounds: 0,
         make_lookup: binary_160_t4x7,
@@ -104,6 +130,7 @@ const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "ternary-162-t5x7",
         verifier_name: "Ternary162T5X7",
+        blowup_log2: 11,
         fold_rate: 1,
         max_rounds: 0,
         make_lookup: ternary_162_t5x7,
@@ -111,6 +138,7 @@ const BENCHMARKS: [Benchmark; 4] = [
     Benchmark {
         name: "ternary-101-t5x7",
         verifier_name: "Ternary101T5X7",
+        blowup_log2: 12,
         fold_rate: 1,
         max_rounds: 0,
         make_lookup: ternary_101_t5x7,
@@ -118,11 +146,11 @@ const BENCHMARKS: [Benchmark; 4] = [
 ];
 
 /// The minimum number of grinding bits of the circuits.
-const CIRCUIT_GRINDING_BITS: usize = 16;
+const CIRCUIT_GRINDING_BITS: usize = 18;
 
 /// The number of grinding bits of the proofs, more than the circuits require, so that the proofs
-/// have fewer queries than the circuits allow.
-const PROOF_GRINDING_BITS: usize = 24;
+/// have fewer queries than the circuits allow. The proof of work takes 1.2 seconds on average.
+const PROOF_GRINDING_BITS: usize = 21;
 
 /// The entries of all the trees, as (key, value) pairs.
 const ENTRIES: [(u64, u64); 5] = [(12, 34), (34, 56), (56, 78), (78, 90), (90, 12)];
@@ -287,7 +315,12 @@ struct Lookup {
 impl Lookup {
     /// Builds the circuit of a lookup with `chip`, which declares the root hash public, and its
     /// witness for `KEY` and its `value`.
-    fn new(chip: &impl Chip<Scalar, 2, 1>, value: Scalar, expected_root_hash: Scalar) -> Self {
+    fn new(
+        chip: &impl Chip<Scalar, 2, 1>,
+        value: Scalar,
+        expected_root_hash: Scalar,
+        blowup_log2: usize,
+    ) -> Self {
         let mut builder = CircuitBuilder::default();
         let inputs = [builder.cell(0, 0).into(), builder.cell(0, 1).into()];
         let [root_hash] = builder.sub_chip(1, 0, chip, inputs).unwrap();
@@ -296,7 +329,7 @@ impl Lookup {
             .build(CircuitOptions {
                 canonicalize_constraints: false,
                 security_bits: 128,
-                blowup_log2: 8,
+                blowup_log2,
                 grinding_bits: CIRCUIT_GRINDING_BITS,
                 blind: true,
             })
@@ -323,41 +356,47 @@ impl Lookup {
     }
 }
 
-fn binary_256_t4x7() -> Lookup {
+fn binary_256_t4x7(blowup_log2: usize) -> Lookup {
     let (value, path, root_hash) = look_up(2, 256, hash_binary_t4x7);
     let chip = FullBinaryChip::<Scalar, BlueSkyConfigT4X7>::new(DSTS, to_path(path));
-    Lookup::new(&chip, value, root_hash)
+    Lookup::new(&chip, value, root_hash, blowup_log2)
 }
 
-fn binary_160_t4x7() -> Lookup {
+fn binary_160_t4x7(blowup_log2: usize) -> Lookup {
     let (value, path, root_hash) = look_up(2, 160, hash_binary_t4x7);
     let chip = BinaryChip::<Scalar, 160, BlueSkyConfigT4X7>::new(DSTS, to_path(path));
-    Lookup::new(&chip, value, root_hash)
+    Lookup::new(&chip, value, root_hash, blowup_log2)
 }
 
-fn ternary_162_t5x7() -> Lookup {
+fn ternary_162_t5x7(blowup_log2: usize) -> Lookup {
     let (value, path, root_hash) = look_up(3, 162, hash_ternary_t5x7);
     let chip = FullTernaryChip::<Scalar, BlueSkyConfigT5X7>::new(DSTS, to_path(path));
-    Lookup::new(&chip, value, root_hash)
+    Lookup::new(&chip, value, root_hash, blowup_log2)
 }
 
-fn ternary_101_t5x7() -> Lookup {
+fn ternary_101_t5x7(blowup_log2: usize) -> Lookup {
     let (value, path, root_hash) = look_up(3, 101, hash_ternary_t5x7);
     let chip = TernaryChip::<Scalar, 101, BlueSkyConfigT5X7>::new(DSTS, to_path(path));
-    Lookup::new(&chip, value, root_hash)
+    Lookup::new(&chip, value, root_hash, blowup_log2)
 }
 
-/// Proves the lookup with the given FRI settings, checking the root hash with the Rust verifier.
+/// Proves the lookup with the given FRI settings, printing the proving time, and checks the root
+/// hash with the Rust verifier.
 fn prove(lookup: &Lookup, fold_rate: usize, max_rounds: usize) -> Proof<Scalar, Scalar, Hash> {
     let options = ProofOptions {
         fri_fold_rate: fold_rate,
         max_fri_rounds: max_rounds,
         grinding_bits: PROOF_GRINDING_BITS,
+        grinder: None,
     };
-    let proof = lookup
-        .circuit
-        .prove::<Hash>(lookup.witness.clone(), &options)
-        .unwrap();
+    let start = Instant::now();
+    let proof = block_on(
+        lookup
+            .circuit
+            .prove::<Hash>(lookup.witness.clone(), &options),
+    )
+    .unwrap();
+    eprintln!("{:.1} s", start.elapsed().as_secs_f64());
     let openings = lookup.circuit.verify(&proof).unwrap();
     assert_eq!(openings[&lookup.root_hash_cell], lookup.expected_root_hash);
     proof
@@ -371,7 +410,7 @@ fn main() {
                 .iter()
                 .find(|benchmark| benchmark.name == name)
                 .unwrap_or_else(|| panic!("unknown benchmark {name}"));
-            let lookup = (benchmark.make_lookup)();
+            let lookup = benchmark.make_lookup();
             // Every number of rounds from 1 to the largest one for every fold rate, plus no rounds
             // at all, where the fold rate doesn't matter.
             let directory = PathBuf::from(directory);
@@ -388,11 +427,9 @@ fn main() {
             let circuit = lookup.circuit.as_compressed::<Hash>();
             for (name, fold_rate, rounds) in settings {
                 eprint!("proving {name}... ");
-                let start = Instant::now();
                 let proof = prove(&lookup, fold_rate, rounds);
                 write_circuit(&directory, &name, &circuit, &proof);
                 write_proof(&directory, &name, &proof);
-                eprintln!("{:.1} s", start.elapsed().as_secs_f64());
             }
         }
         [command, vectors_directory, directory] if command == "verifiers" => {
@@ -403,7 +440,7 @@ fn main() {
             std::fs::create_dir_all(&directory).unwrap();
             for benchmark in &BENCHMARKS {
                 eprintln!("generating the verifier of {}", benchmark.name);
-                let lookup = (benchmark.make_lookup)();
+                let lookup = benchmark.make_lookup();
                 write_verifier(
                     Path::new(vectors_directory),
                     benchmark.name,
@@ -427,11 +464,9 @@ fn main() {
             });
             for benchmark in benchmarks {
                 eprint!("proving {}... ", benchmark.name);
-                let start = Instant::now();
-                let lookup = (benchmark.make_lookup)();
+                let lookup = benchmark.make_lookup();
                 let proof = prove(&lookup, benchmark.fold_rate, benchmark.max_rounds);
                 write_case(&directory, benchmark.name, &lookup.circuit, &proof);
-                eprintln!("{:.1} s", start.elapsed().as_secs_f64());
             }
         }
         _ => panic!(
