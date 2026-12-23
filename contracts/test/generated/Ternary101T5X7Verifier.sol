@@ -29,12 +29,12 @@ library Ternary101T5X7Verifier {
   }
 
   function circuit() public pure returns (PlonkCircuit memory result) {
-    result.commitment = 0x279781b51028cba2ff197aafdfd425fcddb149e1f52ef3d5387a39f8a935c577;
+    result.commitment = 0x1b120c489d3e3ce278297f888b23a540e37ea191d39147668ed6ee02b5b2f26e;
     result.pcsConfig = DeepOptions({
-      degreeBound: 256,
+      degreeBound: 128,
       securityBits: 128,
-      blowupLog2: 8,
-      grindingBits: 16
+      blowupLog2: 12,
+      grindingBits: 18
     });
     result.numRows = 102;
     result.numColumns = 105;
@@ -54,7 +54,7 @@ library Ternary101T5X7Verifier {
     result.permutedColumns[12] = 14;
     result.permutedColumns[13] = 100;
     result.numGateSelectors = 3;
-    result.numQuotientChunks = 8;
+    result.numQuotientChunks = 9;
     result.blinded = true;
     result.rotations = new int256[](2);
     result.rotations[0] = 0;

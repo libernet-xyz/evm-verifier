@@ -29,12 +29,12 @@ library Ternary162T5X7Verifier {
   }
 
   function circuit() public pure returns (PlonkCircuit memory result) {
-    result.commitment = 0x2cc044900e7995fec31c3cd28cca39c6181bac0a618e20775a5778af126294ed;
+    result.commitment = 0xb245edb94716615d3bbef7d58b4fd4a5658fbe9f9b7f487602abe273852e319b;
     result.pcsConfig = DeepOptions({
       degreeBound: 256,
       securityBits: 128,
-      blowupLog2: 8,
-      grindingBits: 16
+      blowupLog2: 11,
+      grindingBits: 18
     });
     result.numRows = 163;
     result.numColumns = 106;

@@ -29,12 +29,12 @@ library Binary160T4X7Verifier {
   }
 
   function circuit() public pure returns (PlonkCircuit memory result) {
-    result.commitment = 0xc756c70473fcd148f485524e5fddb32eb1413ae138236f0d5aedb7e00b584835;
+    result.commitment = 0x01eaec53000803e7bb79111b195d0e438ad4ceef4482d83730229ca1c76d40c8;
     result.pcsConfig = DeepOptions({
       degreeBound: 256,
       securityBits: 128,
-      blowupLog2: 8,
-      grindingBits: 16
+      blowupLog2: 11,
+      grindingBits: 18
     });
     result.numRows = 161;
     result.numColumns = 93;
