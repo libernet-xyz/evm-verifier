@@ -13,9 +13,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 starkom-bluesky = "4.0.2"
 starkom-ff = "5.0.4"
-starkom-pcs = "13.0.0"
+starkom-pcs = "13.1.0"
 starkom-poly = "4.6.6"
-starkom-scpf = "1.1.1"
+starkom-scpf = "1.1.2"
 
 [build-dependencies]
 pbjson-build = "0.9.0"
